@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ureblock - Inspección Final Corte FCORL-05</title>
+    <!-- Cargamos React y Tailwind desde CDN -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Iconos Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Librería para generar PDF automáticamente -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        
+        /* Eliminar spinners de inputs numéricos */
+        input::-webkit-outer-spin-button, 
+        input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        input[type=number] { -moz-appearance: textfield; }
+
+        /* Estilo de rejilla oficial de calidad */
+        .excel-table th, .excel-table td {
+            border: 1px solid #1e293b;
+            padding: 4px;
+            font-size: 11px;
+            vertical-align: middle;
+        }
+
+        /* Clases de control para el render del PDF de alta fidelidad */
+        .generando-pdf .no-print-pdf { display: none !important; }
+        .generando-pdf .print-only-pdf { display: block !important; }
+        .print-only-pdf { display: none; }
+
+        /* Evitar que el scrollbar o márgenes del body desplacen la imagen al generar PDF */
+        body.pdf-mode { overflow: hidden !important; margin: 0 !important; padding: 0 !important; position: relative !important; }
+
+        /* ========================================================================= */
+        /* ESTRUCTURA MULTIPÁGINA Y CENTRADO ABSOLUTO (0,0)                          */
+        /* ========================================================================= */
+        
+        /* Contenedor Raíz (Se vuelve invisible y fijo para envolver las páginas) */
+        .generando-pdf #contenedor-principal {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            transform: translate(0, 0) !important;
+            z-index: 9999 !important;
+            width: 1024px !important;
+            min-width: 1024px !important;
+            height: auto !important; /* Permite crecer si hay múltiples páginas */
+            padding: 0 !important;
+            margin: 0 !important;
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+
+        /* Estilo idéntico forzado para la Página 1 (Formato) y Página 2 (Fotos) */
+        .generando-pdf .pdf-page-1, 
+        .generando-pdf .pdf-page-2 {
+            width: 1024px !important;
+            height: 720px !important;      
+            max-height: 720px !important;  
+            padding: 16px !important;
+            margin: 0 !important;
+            border: 2px solid #000 !important;
+            box-sizing: border-box !important;
+            background-color: #ffffff !important;
+            overflow: hidden !important; 
+        }
+
+        /* La Página 1 reparte su espacio equitativamente */
+        .generando-pdf .pdf-page-1 {
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+        }
+
+        /* Anular márgenes de Tailwind en PDF */
+        .generando-pdf .pdf-page-1.space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 0 !important; }
+
+        /* 1. Compresión de Encabezado */
+        .generando-pdf #pdf-header { padding: 0 !important; margin-bottom: 6px !important; }
+        .generando-pdf #pdf-header > div { padding: 4px 6px !important; }
+        .generando-pdf #pdf-header .text-xl { font-size: 16px !important; }
+        .generando-pdf #pdf-header .text-lg { font-size: 14px !important; }
+        .generando-pdf #pdf-header .text-xs { font-size: 9px !important; }
+
+        /* 2. Compresión de Datos Generales */
+        .generando-pdf #pdf-datos { gap: 8px !important; margin-bottom: 6px !important; }
+        .generando-pdf #pdf-datos .border-2 { border-width: 1px !important; }
+        .generando-pdf #pdf-datos .p-2, .generando-pdf #pdf-datos .p-2\.5, .generando-pdf #pdf-datos .p-3 { padding: 2px 4px !important; font-size: 8px !important; }
+        .generando-pdf #pdf-datos input, .generando-pdf #pdf-datos textarea { height: 16px !important; padding: 0 4px !important; font-size: 9px !important; }
+        .generando-pdf #pdf-datos .h-\[33px\] { display: none !important; }
+
+        /* 3. Compresión de Tabla de 25 Columnas */
+        .generando-pdf #pdf-tabla .overflow-x-auto { overflow: hidden !important; width: 100% !important; margin-bottom: 6px !important;}
+        .generando-pdf #pdf-tabla .excel-table { width: 100% !important; table-layout: fixed !important; }
+        .generando-pdf #pdf-tabla .excel-table th, 
+        .generando-pdf #pdf-tabla .excel-table td {
+            font-size: 8px !important; padding: 1px !important; height: 16px !important;
+            width: auto !important; min-width: 0 !important; word-wrap: break-word !important;
+        }
+        .generando-pdf #pdf-tabla .excel-table input {
+            font-size: 8px !important; height: 14px !important; min-height: 14px !important;
+            padding: 0 !important; text-align: center !important; background: transparent !important;
+        }
+        .generando-pdf #pdf-tabla .excel-table button {
+            font-size: 7px !important; height: 14px !important; padding: 0 !important;
+            line-height: 1 !important; border: none !important;
+        }
+
+        /* 4. Compresión Inferior (Firmas y Observaciones) */
+        .generando-pdf #pdf-firmas {
+            display: grid !important; grid-template-columns: 1.2fr 1.8fr !important;
+            gap: 12px !important; margin-top: 0 !important;
+        }
+        .generando-pdf #pdf-firmas .h-20 { height: 32px !important; padding: 1px !important; }
+        .generando-pdf #pdf-firmas .h-20 span { font-size: 7px !important; }
+        .generando-pdf #pdf-firmas h3 { margin-bottom: 2px !important; font-size: 8px !important; }
+        .generando-pdf #pdf-firmas button { padding: 2px !important; font-size: 8px !important; }
+        .generando-pdf #pdf-firmas textarea { min-height: 60px !important; height: 100% !important; font-size: 9px !important; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // ============================================================================
+        // CONFIGURACIÓN DE TU WEBHOOK DE POWER AUTOMATE
+        const POWER_AUTOMATE_WEBHOOK_URL = "https://default964fdeccd06947b7af4cc2db28b728.cd.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/3bd8022fa9774a66b5e06aafbaf2080e/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=Zl8_wAi60RIMYLNSLfaVFcUEwH97_U0-8lX3j51qQqE"; 
+        // ============================================================================
+
+        function App() {
+            const [generalInfo, setGeneralInfo] = React.useState({
+                cliente: '', lote: '', densidad: '', color: '', largo: '', ancho: '', espesor: '',
+                fecha: new Date().toISOString().split('T')[0], inspecciono: '', totalLmd: '',
+                tamanoMuestra: '', totalDefecto: '0', porcentajeNC: '0%'
+            });
+
+            const [desglose, setDesglose] = React.useState({ cantidad: '', hallazgo: '' });
+
+            const [mediciones, setMediciones] = React.useState(
+                Array.from({ length: 25 }, (_, i) => ({
+                    id: i + 1, z1: '', z2: '', z3: '', z4: '', largo: '', ancho: '', status: 'PENDING' 
+                }))
+            );
+
+            const [apariencia, setApariencia] = React.useState('PENDING');
+            const [observaciones, setObservaciones] = React.useState('');
+            const [fotos, setFotos] = React.useState([]); 
+            
+            const [isSubmitting, setIsSubmitting] = React.useState(false);
+            const [notificacion, setNotificacion] = React.useState(null); 
+            const [modalExito, setModalExito] = React.useState(false);
+            const fileInputRef = React.useRef(null);
+
+            React.useEffect(() => {
+                if (window.lucide) window.lucide.createIcons();
+            }, [fotos, notificacion, modalExito]);
+
+            const lanzarNotificacion = (mensaje, tipo = 'info') => {
+                setNotificacion({ mensaje, tipo });
+                setTimeout(() => setNotificacion(null), 4000);
+            };
+
+            const handleGeneralChange = (e) => setGeneralInfo({ ...generalInfo, [e.target.name]: e.target.value });
+            const handleDesgloseChange = (e) => setDesglose({ ...desglose, [e.target.name]: e.target.value });
+
+            const handleMedicionChange = (index, field, value) => {
+                const nuevas = [...mediciones];
+                nuevas[index][field] = value;
+                setMediciones(nuevas);
+            };
+
+            const toggleStatus = (index) => {
+                const nuevas = [...mediciones];
+                const actual = nuevas[index].status;
+                if (actual === 'PENDING') nuevas[index].status = 'OK';
+                else if (actual === 'OK') nuevas[index].status = 'NO_OK';
+                else nuevas[index].status = 'PENDING';
+                setMediciones(nuevas);
+            };
+
+            const handleFotoChange = (e) => {
+                const files = Array.from(e.target.files);
+                if (files.length === 0) return;
+
+                files.forEach((file, index) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        setFotos(prev => [...prev, {
+                            id: Math.random().toString(36).substr(2, 9),
+                            nombre: `evidencia_corte_${Date.now()}_${index + 1}.jpg`,
+                            base64: reader.result
+                        }]);
+                        lanzarNotificacion("Fotografía agregada con éxito", "success");
+                    };
+                    reader.readAsDataURL(file);
+                });
+            };
+
+            const removePhoto = (id) => {
+                setFotos(fotos.filter(f => f.id !== id));
+                lanzarNotificacion("Fotografía eliminada", "warning");
+            };
+
+            const enviarAlServidor = async (e) => {
+                e.preventDefault();
+                
+                if (!generalInfo.cliente || !generalInfo.lote || !generalInfo.inspecciono) {
+                    return lanzarNotificacion("Por favor completa los campos requeridos.", "error");
+                }
+
+                setIsSubmitting(true);
+                
+                // 1. Bloquear scrolls del body para evitar desfases invisibles
+                document.body.classList.add('pdf-mode');
+                window.scrollTo(0, 0);
+                document.documentElement.scrollTop = 0;
+                document.querySelectorAll('.overflow-x-auto').forEach(el => el.scrollLeft = 0);
+
+                const contenedorElemento = document.getElementById('contenedor-principal');
+                contenedorElemento.classList.add('generando-pdf');
+
+                // Pausa para asegurar que el navegador rinda el DOM fijo en (0,0)
+                await new Promise(resolve => setTimeout(resolve, 200));
+
+                try {
+                    // 2. CONFIGURACIÓN ANTI-DESFASE Y MULTI-PÁGINA
+                    const opt = {
+                        margin:       0.15, // Margen de seguridad para impresoras físicas
+                        filename:     `Reporte_FCORL-05_Lote_${generalInfo.lote}.pdf`,
+                        image:        { type: 'jpeg', quality: 1 },
+                        html2canvas:  { 
+                            scale: 2, 
+                            useCORS: true, 
+                            logging: false,
+                            windowWidth: 1200,
+                            windowHeight: 2000, // Alto para capturar ambas páginas sin cortes
+                            scrollX: 0,   
+                            scrollY: 0,
+                            x: 0, // FUERZA CAPTURA DESDE EL ORIGEN EXACTO (0,0)
+                            y: 0 
+                        },
+                        jsPDF:        { 
+                            unit: 'in', 
+                            format: 'letter', 
+                            orientation: 'landscape',
+                            compress: true
+                        },
+                        pagebreak:    { mode: ['css', 'legacy'] } // Habilita el salto a la página 2
+                    };
+                    
+                    const pdfBase64DataUrl = await html2pdf().set(opt).from(contenedorElemento).outputPdf('datauristring');
+                    
+                    // Restaurar la vista móvil
+                    contenedorElemento.classList.remove('generando-pdf');
+                    document.body.classList.remove('pdf-mode');
+
+                    const cleanPdfBase64 = pdfBase64DataUrl.split(',')[1];
+
+                    // Envío a Power Automate
+                    const payload = { 
+                        formato: "FCORL-05",
+                        cliente: generalInfo.cliente, lote: generalInfo.lote, densidad: generalInfo.densidad,
+                        color: generalInfo.color, largo: generalInfo.largo, ancho: generalInfo.ancho, espesor: generalInfo.espesor,
+                        fecha: generalInfo.fecha, inspector: generalInfo.inspecciono, totalLmd: generalInfo.totalLmd,
+                        tamanoMuestra: generalInfo.tamanoMuestra, totalDefecto: generalInfo.totalDefecto, porcentajeNC: generalInfo.porcentajeNC,
+                        carpetaDestino: `Inspecciones_Corte/${generalInfo.fecha.split('-')[0]}/${generalInfo.fecha.split('-')[1]}/Lote_${generalInfo.lote.replace(/[/\\?%*:|"<>]/g, '-')}`,
+                        desglose: desglose,
+                        apariencia: apariencia,
+                        observaciones: observaciones || "Sin observaciones",
+                        pdfBase64: cleanPdfBase64,
+                        mediciones: mediciones,
+                        fotos: fotos.map(f => ({
+                            nombre: f.nombre,
+                            contenidoBase64: f.base64.split(',')[1]
+                        }))
+                    };
+
+                    const res = await fetch(POWER_AUTOMATE_WEBHOOK_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    if (res.ok) {
+                        setModalExito(true);
+                    } else {
+                        lanzarNotificacion("Error al conectar con Power Automate.", "error");
+                    }
+                } catch (err) { 
+                    contenedorElemento.classList.remove('generando-pdf');
+                    document.body.classList.remove('pdf-mode');
+                    lanzarNotificacion("Error al procesar el reporte: " + err.message, "error"); 
+                }
+                setIsSubmitting(false);
+            };
+
+            const resetFormulario = () => {
+                setGeneralInfo({
+                    cliente: '', lote: '', densidad: '', color: '', largo: '', ancho: '', espesor: '',
+                    fecha: new Date().toISOString().split('T')[0], inspecciono: '', totalLmd: '',
+                    tamanoMuestra: '', totalDefecto: '0', porcentajeNC: '0%'
+                });
+                setDesglose({ cantidad: '', hallazgo: '' });
+                setMediciones(Array.from({ length: 25 }, (_, i) => ({
+                    id: i + 1, z1: '', z2: '', z3: '', z4: '', largo: '', ancho: '', status: 'PENDING'
+                })));
+                setApariencia('PENDING');
+                setObservaciones('');
+                setFotos([]);
+                setModalExito(false);
+                window.scrollTo(0, 0);
+            };
+
+            return (
+                <div className="p-2 md:p-6 min-h-screen relative max-w-7xl mx-auto">
+                    
+                    {/* TOAST DE NOTIFICACIÓN */}
+                    {notificacion && (
+                        <div className={`fixed top-4 right-4 z-50 p-4 rounded-xl shadow-lg border text-sm font-bold flex items-center gap-2 animate-bounce-short ${
+                            notificacion.tipo === 'success' ? 'bg-green-50 border-green-200 text-green-800' :
+                            notificacion.tipo === 'error' ? 'bg-red-50 border-red-200 text-red-800' :
+                            notificacion.tipo === 'warning' ? 'bg-amber-50 border-warning-200 text-amber-800' :
+                            'bg-blue-50 border-blue-200 text-blue-800'
+                        }`}>
+                            <i data-lucide="info" className="w-5 h-5"></i>
+                            {notificacion.mensaje}
+                        </div>
+                    )}
+
+                    {/* ENVOLTURA PRINCIPAL DEL PDF */}
+                    <div id="contenedor-principal" className="bg-transparent shadow-none w-full">
+                        
+                        {/* ================= PÁGINA 1: FORMATO PRINCIPAL ================= */}
+                        <div className="pdf-page-1 bg-white shadow-2xl rounded-xl border border-slate-300 p-4 space-y-6">
+                            
+                            {/* ENCABEZADO */}
+                            <div id="pdf-header" className="flex border-2 border-slate-800 rounded-md overflow-hidden text-center items-center">
+                                <div className="w-1/4 p-4 border-r-2 border-slate-800 flex justify-center items-center bg-white">
+                                    <span className="text-[#0b2347] font-extrabold text-xl italic tracking-wider">ureblock<span className="text-red-500">®</span></span>
+                                </div>
+                                <div className="w-2/4 p-4 border-r-2 border-slate-800 font-extrabold text-lg text-slate-850 uppercase tracking-wider bg-slate-50">
+                                    Inspección final Corte
+                                </div>
+                                <div className="w-1/4 p-2 text-xs font-bold bg-white text-right">
+                                    <p className="border-b border-slate-200 pb-1">FCORL-05</p>
+                                    <p className="border-b border-slate-200 py-1">Rev.12</p>
+                                    <p className="pt-1 text-slate-500">10/10/2024</p>
+                                </div>
+                            </div>
+
+                            {/* BLOQUE DE DATOS GENERALES */}
+                            <div id="pdf-datos" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div className="border-2 border-slate-800 rounded-md overflow-hidden divide-y-2 divide-slate-800 bg-white">
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Cliente:</span><input name="cliente" value={generalInfo.cliente} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs font-semibold border-l-2 border-slate-800" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">No. lote:</span><input name="lote" value={generalInfo.lote} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs font-semibold border-l-2 border-slate-800" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Densidad:</span><input name="densidad" value={generalInfo.densidad} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Color:</span><input name="color" value={generalInfo.color} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Largo:</span><input name="largo" type="number" step="0.01" value={generalInfo.largo} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800 font-mono" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Ancho:</span><input name="ancho" type="number" step="0.01" value={generalInfo.ancho} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800 font-mono" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Espesor:</span><input name="espesor" type="number" step="0.0001" value={generalInfo.espesor} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800 font-mono" /></div>
+                                </div>
+                                <div className="border-2 border-slate-800 rounded-md overflow-hidden divide-y-2 divide-slate-800 bg-white">
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Fecha:</span><input name="fecha" type="date" value={generalInfo.fecha} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Inspeccionó:</span><input name="inspecciono" value={generalInfo.inspecciono} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800 font-semibold" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">T. LMD/PZS:</span><input name="totalLmd" type="number" value={generalInfo.totalLmd} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800 font-mono" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">Muestra:</span><input name="tamanoMuestra" value={generalInfo.tamanoMuestra} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">T. Defecto:</span><input name="totalDefecto" type="number" value={generalInfo.totalDefecto} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800 font-mono" /></div>
+                                    <div className="grid grid-cols-3"><span className="p-2 bg-slate-100 font-bold text-xs flex items-center text-slate-700">% No Conf:</span><input name="porcentajeNC" value={generalInfo.porcentajeNC} onChange={handleGeneralChange} className="col-span-2 p-2.5 bg-yellow-100/60 focus:bg-yellow-200/80 focus:outline-none w-full text-xs border-l-2 border-slate-800 font-mono" /></div>
+                                    <div className="grid grid-cols-3 h-[33px] bg-slate-50"></div>
+                                </div>
+                                <div className="border-2 border-slate-800 rounded-md overflow-hidden flex flex-col justify-between bg-white">
+                                    <div className="bg-[#0b2347] text-white text-center font-bold text-xs p-2 uppercase tracking-wide">Desglose Defecto</div>
+                                    <div className="grid grid-cols-3 border-y-2 border-slate-800 bg-slate-100 text-[10px] font-bold text-center text-slate-700">
+                                        <div className="p-1 border-r-2 border-slate-800">Cantidad</div><div className="p-1 col-span-2">Hallazgo</div>
+                                    </div>
+                                    <div className="grid grid-cols-3 flex-1">
+                                        <input name="cantidad" type="number" value={desglose.cantidad} onChange={handleDesgloseChange} className="p-3 bg-yellow-100/60 focus:bg-yellow-200/80 border-r-2 border-slate-800 outline-none text-center font-mono text-sm" />
+                                        <input name="hallazgo" type="text" value={desglose.hallazgo} onChange={handleDesgloseChange} className="p-3 bg-yellow-100/60 focus:bg-yellow-200/80 col-span-2 outline-none text-xs" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* TABLA DE MEDICIONES (25 COLUMNAS) */}
+                            <div id="pdf-tabla" className="border-2 border-slate-800 rounded-lg overflow-hidden shadow-sm bg-white">
+                                <div className="bg-slate-100 text-center font-bold text-xs p-2 border-b-2 border-slate-800 text-slate-700 uppercase tracking-wider">
+                                    Láminas / Piezas (Deslizar horizontalmente en la tablet)
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-center border-collapse excel-table">
+                                        <thead>
+                                            <tr className="bg-slate-100">
+                                                <th className="p-2 min-w-[70px] w-[70px] text-slate-700 font-bold bg-slate-100 border-r-2 border-slate-800 border-b-2">Zona</th>
+                                                {mediciones.map(m => ( <th key={m.id} className="p-1 min-w-[35px] font-bold text-slate-800 border-b-2 border-slate-800">{m.id}</th> ))}
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {[1, 2, 3, 4].map(idx => (
+                                                <tr key={idx} className="border-b border-slate-300">
+                                                    {idx === 1 && (<td rowSpan={4} className="bg-slate-100 font-bold border-r-2 border-slate-800 p-1 text-slate-700 text-center uppercase tracking-tighter text-[9px]">Espesor/<br/>Altura</td>)}
+                                                    {mediciones.map((m, mIdx) => (<td key={`${idx}-${m.id}`} className="p-0"><input type="number" step="0.0001" value={m[`z${idx}`]} onChange={(e) => handleMedicionChange(mIdx, `z${idx}`, e.target.value)} className="w-full h-8 px-0.5 text-center bg-yellow-100/60 focus:bg-yellow-200/80 outline-none font-mono text-[10px]" /></td>))}
+                                                </tr>
+                                            ))}
+                                            <tr className="border-b-2 border-slate-800">
+                                                <td className="bg-slate-100 font-bold border-r-2 border-slate-800 p-1 text-slate-700 text-center uppercase text-[10px]">Largo</td>
+                                                {mediciones.map((m, mIdx) => (<td key={`largo-${m.id}`} className="p-0"><input type="number" step="0.1" value={m.largo} onChange={(e) => handleMedicionChange(mIdx, 'largo', e.target.value)} className="w-full h-8 px-0.5 text-center bg-yellow-100/60 focus:bg-yellow-200/80 outline-none font-mono text-[10px]" /></td>))}
+                                            </tr>
+                                            <tr className="border-b-2 border-slate-800">
+                                                <td className="bg-slate-100 font-bold border-r-2 border-slate-800 p-1 text-slate-700 text-center uppercase text-[10px]">Ancho</td>
+                                                {mediciones.map((m, mIdx) => (<td key={`ancho-${m.id}`} className="p-0"><input type="number" step="0.1" value={m.ancho} onChange={(e) => handleMedicionChange(mIdx, 'ancho', e.target.value)} className="w-full h-8 px-0.5 text-center bg-yellow-100/60 focus:bg-yellow-200/80 outline-none font-mono text-[10px]" /></td>))}
+                                            </tr>
+                                            <tr className="bg-slate-50">
+                                                <td className="bg-slate-100 font-bold border-r-2 border-slate-800 p-1 text-slate-700 text-center uppercase text-[10px]">Status</td>
+                                                {mediciones.map((m, mIdx) => (
+                                                    <td key={`status-${m.id}`} className="p-0.5">
+                                                        <button type="button" onClick={() => toggleStatus(mIdx)} className={`w-full h-7 rounded text-[9px] font-bold tracking-tighter transition-all focus:outline-none ${m.status === 'OK' ? 'bg-green-500 text-white font-black' : m.status === 'NO_OK' ? 'bg-red-500 text-white font-black' : 'bg-white text-slate-400 border border-dashed border-slate-400 hover:bg-slate-100'}`}>
+                                                            {m.status === 'OK' ? 'OK' : m.status === 'NO_OK' ? 'NO OK' : '-'}
+                                                        </button>
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            {/* BLOQUE INFERIOR */}
+                            <div id="pdf-firmas" className="inferior-pdf-layout grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                                <div className="border-2 border-slate-800 rounded-md overflow-hidden bg-slate-50 flex flex-col justify-between">
+                                    <div className="p-4 border-b-2 border-slate-800 h-20 flex items-end justify-center bg-white"><span className="text-slate-400 text-[10px] font-bold border-t border-slate-300 pt-1 w-full text-center uppercase tracking-wider">Firma de Calidad</span></div>
+                                    <div className="p-4 border-b-2 border-slate-800 h-20 flex items-end justify-center bg-white"><span className="text-slate-400 text-[10px] font-bold border-t border-slate-300 pt-1 w-full text-center uppercase tracking-wider">Firma del Area</span></div>
+                                    <div className="p-3 bg-slate-100">
+                                        <h3 className="font-bold text-center text-[10px] uppercase tracking-wider text-slate-600 mb-2">Apariencia</h3>
+                                        <div className="flex gap-2 justify-center">
+                                            <button type="button" onClick={() => setApariencia('OK')} className={`flex-1 py-1.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${apariencia === 'OK' ? 'bg-green-500 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-300'}`}><i data-lucide="check-circle" className="w-4 h-4"></i> Ok</button>
+                                            <button type="button" onClick={() => setApariencia('NO_OK')} className={`flex-1 py-1.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${apariencia === 'NO_OK' ? 'bg-red-500 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-300'}`}><i data-lucide="x-circle" className="w-4 h-4"></i> No Ok</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="border-2 border-slate-800 rounded-md overflow-hidden h-full flex flex-col bg-white">
+                                    <div className="bg-slate-100 font-bold text-[10px] uppercase p-2 border-b-2 border-slate-800 text-slate-600 tracking-wider">Observaciones:</div>
+                                    <textarea value={observaciones} onChange={(e) => setObservaciones(e.target.value)} className="w-full flex-1 p-3 outline-none resize-none text-xs bg-yellow-50/50 focus:bg-yellow-100/50 min-h-[150px]" />
+                                </div>
+                                
+                                {/* CAJA CAPTURA EVIDENCIA (Visible solo en la App) */}
+                                <div className="no-print-pdf border-2 border-blue-300 rounded-xl overflow-hidden shadow-md bg-blue-50/50 h-full flex flex-col">
+                                    <div className="bg-[#0b2347] text-white font-bold p-3 flex justify-between items-center text-xs uppercase tracking-wider">
+                                        <span className="flex items-center gap-1.5"><i data-lucide="camera" className="w-4 h-4"></i> Evidencia</span>
+                                        <span className="bg-blue-800 px-2 py-0.5 rounded text-[10px]">{fotos.length} fotos</span>
+                                    </div>
+                                    <div className="p-3 flex-1 flex flex-col gap-3">
+                                        <button type="button" onClick={() => fileInputRef.current.click()} className="w-full bg-white border-2 border-dashed border-blue-400 hover:bg-blue-50 text-blue-800 rounded-xl p-4 flex flex-col items-center gap-1 focus:outline-none">
+                                            <i data-lucide="camera" className="w-6 h-6 text-blue-800"></i>
+                                            <span className="font-bold text-xs">Capturar Evidencia</span>
+                                        </button>
+                                        <input type="file" ref={fileInputRef} accept="image/*" capture="environment" multiple className="hidden" onChange={handleFotoChange} />
+                                        {fotos.length > 0 && (
+                                            <div className="grid grid-cols-2 gap-2 mt-1 overflow-y-auto max-h-36 pr-1">
+                                                {fotos.map(foto => (
+                                                    <div key={foto.id} className="relative rounded-lg overflow-hidden border border-slate-300 shadow-sm">
+                                                        <img src={foto.base64} alt="Evidencia" className="w-full h-16 object-cover" />
+                                                        <button type="button" onClick={() => removePhoto(foto.id)} className="absolute top-1 right-1 bg-red-500 text-white p-1 rounded-full"><i data-lucide="trash-2" className="w-3 h-3"></i></button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* ACCIONES DE CONTROL (No salen en PDF) */}
+                            <div className="pt-4 border-t border-slate-200 flex flex-col md:flex-row gap-3 justify-end no-print-pdf">
+                                <button type="button" onClick={resetFormulario} className="px-6 py-3 border-2 border-slate-300 text-slate-700 rounded-xl font-bold text-sm flex items-center justify-center gap-2">
+                                    <i data-lucide="rotate-ccw" className="w-4 h-4"></i> Reiniciar
+                                </button>
+                                <button type="button" onClick={enviarAlServidor} disabled={isSubmitting} className="px-8 py-4 bg-green-600 hover:bg-green-700 disabled:bg-slate-300 text-white rounded-xl font-bold text-base flex items-center justify-center gap-2.5 shadow-md">
+                                    {isSubmitting ? <><i data-lucide="loader-2" className="animate-spin w-5 h-5"></i> Procesando...</> : <><i data-lucide="cloud-upload" className="w-5 h-5"></i> Guardar en SharePoint</>}
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* ================= PÁGINA 2: ANEXO FOTOGRÁFICO ================= */}
+                        {fotos.length > 0 && (
+                            <React.Fragment>
+                                <div className="html2pdf__page-break"></div>
+                                <div className="pdf-page-2 print-only-pdf bg-white">
+                                    <div className="flex border-b-4 border-slate-800 pb-3 mb-6 items-center justify-between">
+                                        <span className="text-[#0b2347] font-extrabold text-2xl italic tracking-wider">ureblock<span className="text-red-500">®</span></span>
+                                        <h2 className="text-2xl font-black text-slate-800 uppercase tracking-widest">Anexo: Evidencia Fotográfica</h2>
+                                        <span className="text-sm font-bold text-slate-600 uppercase border border-slate-300 px-3 py-1 rounded">Lote: {generalInfo.lote || 'N/A'}</span>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-6 h-[580px]">
+                                        {fotos.slice(0, 4).map((foto, index) => (
+                                            <div key={foto.id} className="border-2 border-slate-300 rounded-xl p-3 flex flex-col items-center justify-center bg-slate-50 h-[280px]">
+                                                <img src={foto.base64} alt={`Evidencia ${index + 1}`} className="max-w-full max-h-[230px] object-contain mb-2 rounded shadow-md" />
+                                                <p className="text-xs font-bold text-slate-600 truncate w-full text-center uppercase tracking-wider">{foto.nombre}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </React.Fragment>
+                        )}
+                    </div>
+
+                    {/* MODAL DE ÉXITO */}
+                    {modalExito && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
+                            <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl text-left border border-slate-200">
+                                <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                                    <i data-lucide="check-circle-2" className="text-green-600 w-10 h-10"></i>
+                                </div>
+                                <h2 className="text-xl font-bold text-center text-slate-900 mb-1">¡Registro Completado!</h2>
+                                <div className="bg-slate-50 rounded-lg p-3 space-y-2 border border-slate-200 text-xs font-mono mb-6 mt-4">
+                                    <div className="flex items-center gap-2"><i data-lucide="file-text" className="text-blue-600 w-4 h-4"></i><span><b>FCORL-05_Lote_{generalInfo.lote}.pdf</b></span></div>
+                                    <div className="flex items-center gap-2"><i data-lucide="image" className="text-green-600 w-4 h-4"></i><span>Evidencias: <b>{fotos.length} fotos adjuntas</b> en Página 2.</span></div>
+                                </div>
+                                <div className="flex gap-2">
+                                    <button type="button" onClick={resetFormulario} className="flex-1 bg-blue-900 text-white font-bold py-3 rounded-xl">Nueva Inspección</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
